@@ -1,6 +1,12 @@
 package com.example.myapplication;
 
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -11,6 +17,10 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 
 import com.google.android.gms.tasks.OnFailureListener;
 import com.google.android.gms.tasks.OnSuccessListener;
@@ -22,6 +32,10 @@ public class MainActivity extends AppCompatActivity {
     public Button btnCreate;
     public EditText etName, etJob, etPhone, etSite;
     private String editKey = null;
+
+    public  static final String CHANNEL_ID   = "cards_channel";   // מזהה הערוץ. פנימי, המשתמש לא רואה אותו
+    private static final int    NOTIF_ID     = 201;               // מזהה ההתראה. אותו מספר = אותה התראה
+    private static final int    PERM_REQUEST = 1001;              // מזהה בקשת ההרשאה
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,6 +68,9 @@ public class MainActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btnAbout).setOnClickListener(v -> startActivity(new Intent(MainActivity.this, AboutActivity.class)));
+
+        createNotificationChannel();     // שלב 1: הערוץ נוצר
+        askNotificationPermission();     // שלב 2: הדיאלוג קופץ
     }
 
     private void saveCard() {
@@ -83,6 +100,7 @@ public class MainActivity extends AppCompatActivity {
                         @Override
                         public void onSuccess(Void unused) {
                             Toast.makeText(MainActivity.this, "נשמר בענן", Toast.LENGTH_SHORT).show();
+                            notifyCardSaved(card);   // TODO 7: שולחים התראה על הכרטיס שנשמר
                             clearForm();
                             openCard(card);
                         }
@@ -135,6 +153,65 @@ public class MainActivity extends AppCompatActivity {
         intent.putExtra("phone", c.getPhone());
         intent.putExtra("site", c.getSite());
         startActivity(intent);
+    }
+
+    // שלב 1: יוצרת את ערוץ ההתראות. קוראים לה פעם אחת, בפתיחת האפליקציה
+    private void createNotificationChannel() {
+        // ערוצים קיימים רק מאנדרואיד 8. במכשיר ישן יותר אין מה ליצור
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // TODO 1: יוצרים את הערוץ ורושמים אותו במערכת
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "כרטיסים חדשים", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(channel);
+        }
+    }
+
+    // שלב 2: מבקשת מהמשתמש רשות להציג התראות. קוראים לה בפתיחת האפליקציה
+    private void askNotificationPermission() {
+        // ההרשאה קיימת רק מאנדרואיד 13. במכשיר ישן יותר אין מה לבקש
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // TODO 2: אם עדיין אין הרשאה, מבקשים אותה
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERM_REQUEST);
+            }
+        }
+    }
+
+    // שלב 3: שולחת התראה על כרטיס שנשמר זה עתה בענן
+    private void notifyCardSaved(Card c) {
+        // לאן מגיעים כשלוחצים על ההתראה: מסך הכרטיס
+        Intent intent = new Intent(this, CardActivity.class);
+        // TODO 8: מעבירים את חמשת הנתונים של הכרטיס
+        intent.putExtra("key", c.getKey());
+        intent.putExtra("name", c.getName());
+        intent.putExtra("job", c.getJob());
+        intent.putExtra("phone", c.getPhone());
+        intent.putExtra("site", c.getSite());
+        // מסך הכרטיס ייפתח לבדו, בלי מסכים ישנים מתחתיו
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        // TODO 9: עוטפים במעטפה שהמערכת יכולה להפעיל
+        PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        NotificationCompat.Builder builder =
+                new NotificationCompat.Builder(this, CHANNEL_ID)
+                        .setSmallIcon(android.R.drawable.ic_dialog_email)      // TODO 3: אייקון קטן. חובה!
+                        .setContentTitle("הכרטיס נשמר בענן")                    // TODO 4: כותרת ההתראה
+                        .setContentText("הכרטיס של " + c.getName())            // TODO 5: שורת התוכן, עם השם שעל הכרטיס
+                        .setContentIntent(pi)                                  // TODO 10: מחברים את המעטפה להתראה
+                        .setAutoCancel(true);        // ההתראה נעלמת אחרי שלוחצים עליה
+
+        // בלי הרשאה ההתראה לא תוצג, ובלי שום שגיאה. לכן בודקים ומודיעים בעצמנו
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "אין הרשאה להצגת התראות", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // TODO 6: שולחים את ההתראה
+        NotificationManagerCompat.from(this).notify(NOTIF_ID, builder.build());
     }
 
     // מרוקן את ארבעת השדות, כדי שאפשר יהיה להקליד מיד כרטיס חדש
